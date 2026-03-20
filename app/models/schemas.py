@@ -7,9 +7,7 @@ from pydantic import BaseModel, Field
 class Personality(str, Enum):
     """Available chatbot personalities."""
 
-    librarian = "librarian"
-    storyteller = "storyteller"
-    admiral = "admiral"
+    thien_thu = "thien_thu"
 
 
 class ChatMessage(BaseModel):
@@ -33,7 +31,7 @@ class ChatRequest(BaseModel):
     )
     personality: Personality | None = Field(
         None,
-        description="Optional chatbot personality: 'librarian' (Lyra the Archivist — LMS), 'storyteller' (Nova the Weaver — blog), or 'admiral' (Admiral Orion — whole site). Defaults to the standard Pathfinder voice when omitted.",
+        description="Optional chatbot personality: 'thien_thu' (Thiện Thư — người cầm đèn trong kho tàng pháp bảo). Defaults to Thiện Thư when omitted.",
     )
     history: list[ChatMessage] = Field(
         default_factory=list,

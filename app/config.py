@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     # Qdrant
     QDRANT_HOST: str = "localhost"
     QDRANT_PORT: int = 6333
-    QDRANT_COLLECTION: str = "website_pages"
+    QDRANT_COLLECTION: str = "dharma_pages"
 
     # RAG
     RAG_TOP_K: int = 5

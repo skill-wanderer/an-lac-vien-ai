@@ -1,5 +1,6 @@
 """
-Pathfinder — RAG chatbot API powered by FastAPI, LangChain, Qdrant, and Gemini.
+An Lạc Viên AI — Thiện Thư: RAG chatbot API cho giáo dục Phật giáo,
+powered by FastAPI, LangChain, Qdrant, and Gemini.
 """
 
 from contextlib import asynccontextmanager
@@ -23,8 +24,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Pathfinder Chatbot API",
-    description="RAG chatbot that answers questions from crawled website content stored in Qdrant.",
+    title="An Lạc Viên AI — Thiện Thư",
+    description="Chatbot trợ giáo Phật giáo dành cho người Việt, truy xuất tri thức từ kho tư liệu kinh điển lưu trữ trong Qdrant.",
     version="1.0.0",
     lifespan=lifespan,
 )

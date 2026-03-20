@@ -1,18 +1,22 @@
-# Pathfinder Chatbot
+# An Lạc Viên AI — Thiện Thư
 
-A **RAG (Retrieval-Augmented Generation) chatbot API** that answers questions using crawled website content stored in [Qdrant](https://qdrant.tech/). Built with FastAPI, LangChain, and supports both Google Gemini and self-hosted LLMs.
+> *"Kinh điển là ngón tay chỉ trăng, Thiện Thư là người cầm đèn soi sáng con đường dẫn đến ngón tay đó."*
 
-Pathfinder retrieves relevant text chunks from a Qdrant vector store, injects them as context into a prompt, and generates grounded answers — citing the source page title and URL. It pairs with the [crawl-data-for-ai](https://github.com/skill-wanderer/crawl-data-for-ai) pipeline that populates the vector store.
+Một **RAG (Retrieval-Augmented Generation) chatbot API** dành cho giáo dục Phật giáo, phục vụ người học Việt Nam. Thiện Thư truy xuất tri thức từ kho tư liệu kinh điển lưu trữ trong [Qdrant](https://qdrant.tech/), đưa vào ngữ cảnh và sinh ra câu trả lời có dẫn chiếu nguồn — giọng văn từ tốn, khiêm cung như một người bạn đồng tu.
+
+Xây dựng với **FastAPI**, **LangChain**, hỗ trợ cả **Google Gemini** và các LLM tự triển khai (Ollama, vLLM…). Kết hợp với pipeline thu thập dữ liệu [crawl-data-for-ai](https://github.com/skill-wanderer/crawl-data-for-ai) để nạp tư liệu vào vector store.
 
 ---
 
 ## Features
 
-- **Semantic search** over website content via Qdrant vector similarity
-- **Multi-domain & URL filtering** — scope answers to one or more websites, or a URL prefix
-- **Provider-agnostic** — swap between Google Gemini and any OpenAI-compatible self-hosted model (Ollama, vLLM, etc.) with a single env var
-- **Health endpoint** with Qdrant connectivity check
-- **Docker Compose** setup for one-command deployment (API + Qdrant)
+- **Thiện Thư personality** — giọng văn từ tốn, khiêm cung, gợi mở tự quán chiếu thay vì đưa đáp án áp đặt
+- **Semantic search** trên kho tư liệu kinh điển qua Qdrant vector similarity
+- **Lịch sử hội thoại** — hỗ trợ tối đa 50 lượt hỏi-đáp liên tiếp
+- **Lọc theo domain / URL** — giới hạn kết quả theo nhiều nguồn tư liệu
+- **Provider-agnostic** — chuyển giữa Google Gemini và LLM tự triển khai bằng một biến môi trường
+- **Health endpoint** kiểm tra kết nối Qdrant
+- **Docker Compose** triển khai một lệnh (API + Qdrant)
 
 ---
 
@@ -49,8 +53,8 @@ Pathfinder retrieves relevant text chunks from a Qdrant vector store, injects th
 ### 1. Clone & install
 
 ```bash
-git clone https://github.com/skill-wanderer/Pathfinder-chatbot.git
-cd Pathfinder-chatbot
+git clone https://github.com/skill-wanderer/an-lac-vien-ai.git
+cd an-lac-vien-ai
 
 python -m venv .venv
 # Windows
@@ -69,12 +73,12 @@ Create a `.env` file in the project root:
 # --- LLM provider: "gemini" or "selfhost" ---
 LLM_PROVIDER=gemini
 
-# --- Google Gemini (when LLM_PROVIDER=gemini) ---
+# --- Google Gemini (khi LLM_PROVIDER=gemini) ---
 GEMINI_API_KEY=your-gemini-api-key
 GEMINI_LLM_MODEL=gemini-2.0-flash
 GEMINI_EMBEDDING_MODEL=gemini-embedding-001
 
-# --- Self-hosted / Ollama (when LLM_PROVIDER=selfhost) ---
+# --- Self-hosted / Ollama (khi LLM_PROVIDER=selfhost) ---
 # SELFHOST_BASE_URL=http://localhost:11434/v1
 # SELFHOST_API_KEY=not-needed
 # SELFHOST_LLM_MODEL=llama3
@@ -84,40 +88,40 @@ GEMINI_EMBEDDING_MODEL=gemini-embedding-001
 # --- Qdrant ---
 QDRANT_HOST=localhost
 QDRANT_PORT=6333
-QDRANT_COLLECTION=website_pages
+QDRANT_COLLECTION=dharma_pages
 
 # --- RAG tuning ---
 RAG_TOP_K=5
 RAG_SCORE_THRESHOLD=0.5
 ```
 
-### 3. Run
+### 3. Chạy
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-The API is now available at **http://localhost:8000**. Interactive docs at [http://localhost:8000/docs](http://localhost:8000/docs).
+API sẵn sàng tại **http://localhost:8000**. Giao diện Swagger tại [http://localhost:8000/docs](http://localhost:8000/docs).
 
 ---
 
 ## Docker Compose
 
-Spin up both the API and Qdrant with a single command:
+Khởi động cả API lẫn Qdrant bằng một lệnh:
 
 ```bash
 docker compose up --build
 ```
 
-This starts:
+Sẽ khởi động:
 
-| Service        | Port  | Description              |
-| -------------- | ----- | ------------------------ |
-| `pathfinder`   | 8000  | Chatbot API              |
-| `qdrant`       | 6333  | Qdrant REST API          |
-| `qdrant`       | 6334  | Qdrant gRPC              |
+| Service     | Port | Mô tả |
+| ----------- | ---- | ------------------- |
+| `pathfinder` (API) | 8000 | Thiện Thư chatbot API |
+| `qdrant`    | 6333 | Qdrant REST API |
+| `qdrant`    | 6334 | Qdrant gRPC |
 
-Qdrant data is persisted in a named Docker volume (`qdrant_data`).
+Dữ liệu Qdrant được lưu trong named Docker volume (`qdrant_data`).
 
 ---
 
@@ -125,68 +129,95 @@ Qdrant data is persisted in a named Docker volume (`qdrant_data`).
 
 ### `POST /api/chat`
 
-Ask a question. Returns an LLM-generated answer with source citations.
+Gửi câu hỏi cho Thiện Thư. Trả về câu trả lời từ nguồn kinh điển cùng danh sách dẫn chiếu.
 
-**Request body:**
-
-```json
-{
-  "question": "What services does example.com offer?",
-  "domain": "example.com",
-  "url": null
-}
-```
-
-Search across multiple domains at once:
+**Request body đơn giản:**
 
 ```json
 {
-  "question": "Compare pricing plans",
-  "domains": ["example.com", "docs.example.com"]
+  "question": "Tứ diệu đế là gì?"
 }
 ```
 
-| Field      | Type       | Required | Description                                                       |
-| ---------- | ---------- | -------- | ----------------------------------------------------------------- |
-| `question` | `string`   | Yes      | The user's question (1 – 2000 chars)                              |
-| `domain`   | `string`   | No       | Filter results to a single domain                                 |
-| `domains`  | `string[]` | No       | Filter results to multiple domains (results match ANY listed)     |
-| `url`      | `string`   | No       | Filter results to a specific URL prefix                           |
+**Có lịch sử hội thoại:**
 
-> `domain` and `domains` can be used together — they are merged into a single list.
+```json
+{
+  "question": "Vậy Bát chánh đạo liên quan thế nào?",
+  "personality": "thien_thu",
+  "history": [
+    { "role": "user",      "content": "Tứ diệu đế là gì?" },
+    { "role": "assistant", "content": "Tứ diệu đế gồm Khổ, Tập, Diệt, Đạo…" }
+  ]
+}
+```
+
+**Lọc theo nguồn tư liệu:**
+
+```json
+{
+  "question": "Thiền định chỉ ngịa là gì?",
+  "domains": ["anlacvien.com", "docs.anlacvien.com"]
+}
+```
+
+**Các trường request:**
+
+| Trường | Kiểu | Bắt buộc | Mô tả |
+| ----------- | ---------- | ---------- | -------------------------------------------------- |
+| `question`  | `string`   | ✅         | Câu hỏi (1 – 2000 ký tự) |
+| `personality` | `"thien_thu"` | ❌    | Mặc định là Thiện Thư khi bỏ trống |
+| `domain`    | `string`   | ❌         | Lọc kết quả theo 1 domain |
+| `domains`   | `string[]` | ❌         | Lọc theo nhiều domain (kết quả khớp bất kỳ) |
+| `url`       | `string`   | ❌         | Lọc theo URL prefix cụ thể |
+| `history`   | `array`    | ❌         | Lịch sử hội thoại, tối đa 50 lượt (cũ nhất trước) |
+
+> `domain` và `domains` có thể dùng đồng thời — sẽ được gộp lại thành một danh sách.
 
 **Response:**
 
 ```json
 {
-  "answer": "Example.com offers web development, SEO, and cloud hosting services.",
+  "answer": "Tứ diệu đế (Cattari Ariyasaccani) là bốn sự thật cao quý…",
   "sources": [
     {
-      "title": "Our Services",
-      "url": "https://example.com/services",
+      "title": "Tứ Diệu Đế — Nền tảng giáo lý",
+      "url": "https://anlacvien.com/tu-dieu-de",
       "chunk_index": 0,
-      "total_chunks": 3,
-      "score": 0.8721
+      "total_chunks": 4,
+      "score": 0.9134
     }
   ]
 }
 ```
 
+---
+
 ### `GET /api/domains`
 
-List all domains available in the vector store.
+Liệt kê tất cả domain có trong kho tư liệu.
+
+```bash
+curl http://localhost:8000/api/domains
+```
 
 **Response:**
 
 ```json
 {
-  "domains": ["example.com", "docs.example.com"]
+  "domains": ["anlacvien.com", "docs.anlacvien.com"]
 }
 ```
 
+---
+
 ### `GET /health`
 
-Health check with Qdrant connectivity status.
+Kiểm tra trạng thái hệ thống và kết nối Qdrant.
+
+```bash
+curl http://localhost:8000/health
+```
 
 **Response:**
 
@@ -198,48 +229,51 @@ Health check with Qdrant connectivity status.
 }
 ```
 
+> `status` là `"degraded"` khi Qdrant không kết nối được.
+
 ---
 
 ## Project Structure
 
 ```
 ├── app/
-│   ├── main.py              # FastAPI app, lifespan, CORS, health endpoint
-│   ├── config.py            # Pydantic Settings (env vars)
+│   ├── main.py              # FastAPI app (An Lạc Viên AI), lifespan, CORS, health
+│   ├── config.py            # Pydantic Settings (đọc từ .env)
 │   ├── dependencies.py      # Singleton factories (Qdrant, embeddings, LLM)
 │   ├── models/
-│   │   └── schemas.py       # Request / response Pydantic models
+│   │   └── schemas.py       # Pydantic models: ChatRequest, ChatResponse, Personality
 │   ├── routers/
-│   │   └── chat.py          # /api/chat and /api/domains routes
+│   │   └── chat.py          # /api/chat, /api/domains; system prompt Thiện Thư
 │   └── services/
-│       ├── embeddings.py    # Embedding provider abstraction
+│       ├── embeddings.py    # Embedding provider abstraction (Gemini / OpenAI-compat)
 │       ├── llm.py           # LLM provider abstraction
 │       └── retriever.py     # Qdrant search & domain listing
 ├── docker-compose.yml
 ├── Dockerfile
 ├── requirements.txt
-├── qdrant-vector-schema.md  # Schema docs for the Qdrant collection
-└── .env                     # Your local config (not committed)
+├── qdrant-vector-schema.md  # Schema tư liệu Qdrant collection
+├── .env.example             # Mẫu cấu hình
+└── .env                     # Cấu hình thực tế (không commit)
 ```
 
 ---
 
 ## Qdrant Vector Schema
 
-The vector store is populated by the companion [crawl-data-for-ai](https://github.com/skill-wanderer/crawl-data-for-ai) pipeline. Each point represents a text chunk from a crawled page:
+Collection mặc định: **`dharma_pages`**. Dữ liệu được nạp bằng pipeline [crawl-data-for-ai](https://github.com/skill-wanderer/crawl-data-for-ai). Mỗi điểm (point) là một đoạn văn bản từ trang tư liệu Phật giáo:
 
-| Payload Field      | Type       | Description                                    |
-| ------------------ | ---------- | ---------------------------------------------- |
-| `text`             | `string`   | The raw text chunk fed to the LLM as context   |
-| `url`              | `string`   | Full URL of the source page                    |
-| `domain`           | `string`   | Root domain (e.g. `example.com`)               |
-| `title`            | `string`   | HTML `<title>` of the page                     |
-| `meta_description` | `string`   | Meta description tag content                   |
-| `headings`         | `string[]` | Extracted h1/h2/h3 headings                    |
-| `chunk_index`      | `int`      | Zero-based chunk index within the page         |
-| `total_chunks`     | `int`      | Total chunks the page was split into           |
+| Payload Field      | Kiểu     | Mô tả |
+| ------------------ | ---------- | -------------------------------------------- |
+| `text`             | `string`   | Đoạn văn bản đưa vào ngữ cảnh LLM |
+| `url`              | `string`   | URL đầy đủ của trang nguồn |
+| `domain`           | `string`   | Root domain (ví dụ: `anlacvien.com`) |
+| `title`            | `string`   | Tiêu đề HTML `<title>` của trang |
+| `meta_description` | `string`   | Nội dung thẻ meta description |
+| `headings`         | `string[]` | Các tiêu đề h1/h2/h3 trích xuất |
+| `chunk_index`      | `int`      | Chỉ số đoạn (bắt đầu từ 0) |
+| `total_chunks`     | `int`      | Tổng số đoạn được chia của trang |
 
-Vectors are **3072-dimensional** (Cosine distance), generated by `gemini-embedding-001`. See [qdrant-vector-schema.md](qdrant-vector-schema.md) for full details.
+Vector **3072 chiều** (Cosine distance), sinh bởi `gemini-embedding-001`. Xem [qdrant-vector-schema.md](qdrant-vector-schema.md) để biết chi tiết.
 
 ---
 
