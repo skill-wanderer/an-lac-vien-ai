@@ -4,7 +4,7 @@ domain / URL filtering and returns ranked chunks with metadata.
 """
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Filter, FieldCondition, MatchAny, MatchValue, MatchText
+from qdrant_client.models import Filter, FieldCondition, MatchAny, MatchValue
 from langchain_core.embeddings import Embeddings
 
 from app.config import Settings
@@ -43,8 +43,10 @@ def retrieve_chunks(
                 FieldCondition(key="domain", match=MatchAny(any=domains))
             )
     if url:
+        # Exact keyword match — MatchText would require a full-text payload index
+        # on `url`, which the crawl pipeline does not create.
         must_conditions.append(
-            FieldCondition(key="url", match=MatchText(text=url))
+            FieldCondition(key="url", match=MatchValue(value=url))
         )
 
     query_filter = Filter(must=must_conditions) if must_conditions else None
@@ -82,6 +84,26 @@ def retrieve_chunks(
 
 
 def list_domains(qdrant: QdrantClient, settings: Settings) -> list[str]:
+    """
+    Return unique domains in the collection.
+
+    Prefers the server-side facet API (Qdrant 1.12+), which aggregates distinct
+    payload values without transferring every point. Facet needs a keyword index
+    on `domain`; if the collection has none, fall back to a full scroll.
+    """
+    try:
+        response = qdrant.facet(
+            collection_name=settings.QDRANT_COLLECTION,
+            key="domain",
+            limit=1000,
+            exact=True,
+        )
+        return sorted(str(hit.value) for hit in response.hits if hit.value)
+    except Exception:
+        return _scroll_domains(qdrant, settings)
+
+
+def _scroll_domains(qdrant: QdrantClient, settings: Settings) -> list[str]:
     """Scroll through all points and return unique domains."""
     domains: set[str] = set()
     offset = None
