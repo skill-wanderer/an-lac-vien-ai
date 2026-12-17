@@ -15,7 +15,7 @@ The pipeline crawls websites, splits page content into overlapping text chunks, 
 | Host            | `localhost`        | `QDRANT_HOST`      |
 | REST API Port   | `6333`             | `QDRANT_PORT`      |
 | gRPC Port       | `6334`             | —                  |
-| Collection Name | `website_pages`    | `QDRANT_COLLECTION`|
+| Collection Name | `dharma_pages` here (`website_pages` is the crawler's default) | `QDRANT_COLLECTION`|
 
 The collection is also available via Docker Compose (service `qdrant`). Inside a Docker network, use `qdrant` as the hostname instead of `localhost`.
 
@@ -66,6 +66,8 @@ This means the vector already encodes title and description context.
 | `headings`         | `string[]`   | List of `h1`, `h2`, `h3` heading texts extracted from the page. |
 | `chunk_index`      | `int`        | Zero-based index of this chunk within the page (e.g. `0`, `1`, `2`…). |
 | `total_chunks`     | `int`        | Total number of chunks the page was split into. |
+| `content_hash`     | `string`     | SHA-256 of the exact text that was embedded. With `url`, it identifies a chunk during an additive recrawl. |
+| `crawl_id`         | `string`     | The crawl run that first added this point. |
 
 ### Example Point (JSON)
 
@@ -196,9 +198,16 @@ results = qdrant.query_points(
 
 | Operation       | Behavior |
 | --------------- | -------- |
-| Re-crawl domain | All existing vectors for that domain are **deleted first**, then new vectors are inserted. Data is always fresh. |
+| Re-crawl domain | **Additive.** Existing vectors stay; only chunks whose `(url, content_hash)` pair is new are embedded and inserted. When a page is edited, its old chunks stay next to the new ones until the domain is deleted and crawled again. |
+| Pages that disappear | Their chunks stay, and keep being cited, until the domain is deleted and crawled again. |
 | Delete domain   | Vectors are filtered by the `domain` payload field and removed. |
 | Multiple domains | The same collection holds vectors for all domains. Use the `domain` filter to scope queries. |
+
+### What this means for the chatbot
+
+- **Copies.** chanhdao.vn serves a lesson at several addresses: `?tab=video`, `?tab=audio`, `?tab=slide` and `?tab=quiz` repeat the lesson's text, and `/thu-vien/...` repeats it in the library. The crawler stores each one. In `dharma_pages` (2026-12-17) about a third of the points are such copies, and the 8 best matches for a question held only 2.8 different passages on average. The chatbot therefore asks Qdrant for more candidates and keeps one passage per text, preferring the address without `?tab=` ([app/services/retriever.py](app/services/retriever.py)).
+- **Old versions.** 61 pages held chunks from more than one version of their text, and 11 stored pages returned 404. Recrawling only adds, so these need the crawler to replace each page's chunks, or the domain to be deleted and crawled again.
+- **Indexes.** Filtering on `domain` and `url`, and listing domains, are fastest with keyword payload indexes on those fields.
 
 ---
 

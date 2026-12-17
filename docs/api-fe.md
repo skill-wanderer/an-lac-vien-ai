@@ -1,8 +1,9 @@
 # Thiện Thư API — Tài liệu tích hợp Frontend
 
-> Base URL mặc định (local): `http://localhost:8000`  
+> Base URL mặc định (local): `http://localhost:8000`; production: `https://an-lac-vien-ai.chanhdao.vn`  
 > Tất cả request/response đều dùng `Content-Type: application/json`.  
-> Giao diện Swagger tương tác: `{BASE_URL}/docs`
+> Trình duyệt chỉ gọi được từ các trang trong `ALLOWED_ORIGINS` của server (production: `https://chanhdao.vn`).  
+> Giao diện Swagger chỉ có khi server bật `ENABLE_API_DOCS=true`: `{BASE_URL}/docs`
 
 ---
 
@@ -35,7 +36,7 @@ Content-Type: application/json
   "personality": "thien_thu",    // tùy chọn — hiện chỉ có "thien_thu" (mặc định)
   "domain": "string",            // tùy chọn — lọc theo 1 domain
   "domains": ["string"],         // tùy chọn — lọc theo nhiều domain (hợp nhất với domain)
-  "url": "string",               // tùy chọn — lọc theo URL prefix
+  "url": "string",               // tùy chọn — chỉ tìm trong đúng một trang
   "history": [                   // tùy chọn — lịch sử hội thoại, tối đa 50 lượt
     { "role": "user",      "content": "string" },
     { "role": "assistant", "content": "string" }
@@ -49,19 +50,22 @@ Content-Type: application/json
 |---------------|-------------------|----------|------------------------|-------|
 | `question`    | `string`          | ✅        | 1 – 2000 ký tự         | Câu hỏi của người dùng |
 | `personality` | `"thien_thu"`     | ❌        | —                      | Mặc định là `"thien_thu"` khi bỏ trống |
-| `domain`      | `string`          | ❌        | —                      | Lọc kết quả theo 1 domain (vd: `"anlacvien.com"`) |
-| `domains`     | `string[]`        | ❌        | —                      | Lọc theo nhiều domain — kết quả khớp bất kỳ domain nào |
-| `url`         | `string`          | ❌        | —                      | Lọc theo URL prefix (vd: `"https://anlacvien.com/khoa-hoc"`) |
+| `domain`      | `string`          | ❌        | —                      | Lọc kết quả theo 1 domain (vd: `"chanhdao.vn"`) |
+| `domains`     | `string[]`        | ❌        | Tối đa 20              | Lọc theo nhiều domain — kết quả khớp bất kỳ domain nào |
+| `url`         | `string`          | ❌        | —                      | Chỉ tìm trong một trang: đúng địa chỉ đã lưu (không phải prefix) |
 | `history`     | `ChatMessage[]`   | ❌        | Tối đa 50 phần tử      | Lịch sử hội thoại, sắp xếp từ cũ đến mới |
 
-> **Lưu ý:** `domain` và `domains` có thể dùng đồng thời — server sẽ gộp thành một danh sách duy nhất.
+> **Lưu ý:**
+> - `domain` và `domains` có thể dùng đồng thời — server sẽ gộp thành một danh sách duy nhất. Domain không được server cho phép trả về `400`. Bỏ trống thì server tìm trong mọi domain được phép.
+> - Mô hình chỉ đọc 10 lượt gần nhất (tổng 12.000 ký tự). Gửi nhiều hơn không lỗi nhưng vô ích; nên gửi tối đa 10 lượt.
+> - Câu hỏi nối tiếp như "giải thích thêm ý thứ hai" được server viết lại dựa vào `history` trước khi tra cứu, nên cần gửi kèm lịch sử.
 
 #### `ChatMessage` schema
 
 ```jsonc
 {
   "role": "user" | "assistant",  // bắt buộc
-  "content": "string"            // bắt buộc, 1–4000 ký tự
+  "content": "string"            // bắt buộc, tối đa 50.000 ký tự; server chỉ dùng 4.000 ký tự đầu
 }
 ```
 
@@ -84,7 +88,10 @@ Content-Type: application/json
 }
 ```
 
-> Khi không tìm thấy thông tin phù hợp, `sources` là `[]` và `answer` chứa thông báo tiếng Việt từ Thiện Thư.
+> - Khi không tìm thấy thông tin phù hợp, `sources` là `[]` và `answer` chứa thông báo tiếng Việt từ Thiện Thư.
+> - Mỗi trang chỉ xuất hiện một lần trong `sources`.
+> - `answer` là Markdown đơn giản (đoạn văn, danh sách, chữ đậm, trích dẫn, liên kết): không có HTML hay hình ảnh, và chỉ liên kết tới các trang trong `sources` hoặc đã có trong hội thoại. Vẫn phải render qua bộ lọc HTML (ví dụ DOMPurify) và chỉ cho phép liên kết `http(s)`; câu hỏi của người dùng phải hiển thị dạng văn bản, không bao giờ qua `v-html`.
+> - Với người đang khủng hoảng, `answer` là văn bản cố định có số điện thoại hỗ trợ và `sources` là `[]`. Hiển thị nguyên văn.
 
 ---
 
@@ -106,7 +113,7 @@ Content-Type: application/json
   "sources": [
     {
       "title": "Tứ Diệu Đế — Nền tảng giáo lý",
-      "url": "https://anlacvien.com/tu-dieu-de",
+      "url": "https://chanhdao.vn/phap-quyen/phat-hoc-pho-thong-quyen-1/bai-hoc/bai-thu-1-khai-niem-tong-quat-ve-tu-dieu-de",
       "chunk_index": 0,
       "total_chunks": 4,
       "score": 0.9134
@@ -135,7 +142,7 @@ Content-Type: application/json
 ```json
 {
   "question": "Thiền định chỉ và quán khác nhau thế nào?",
-  "domains": ["anlacvien.com", "docs.anlacvien.com"]
+  "domains": ["chanhdao.vn"]
 }
 ```
 
@@ -143,13 +150,13 @@ Content-Type: application/json
 
 ## 2. `GET /api/domains`
 
-Lấy danh sách tất cả domain có trong kho tư liệu. Dùng để populate dropdown lọc nguồn cho người dùng.
+Lấy danh sách các domain được phép có trong kho tư liệu. Kết quả được server giữ một giờ.
 
 ### Response `200 OK`
 
 ```json
 {
-  "domains": ["anlacvien.com", "docs.anlacvien.com"]
+  "domains": ["chanhdao.vn"]
 }
 ```
 
@@ -169,20 +176,25 @@ Kiểm tra trạng thái hoạt động của server và kết nối Qdrant. Dù
 }
 ```
 
+`/health` luôn trả 200. `GET /ready` trả 200 khi các mô hình đã cấu hình dùng được, 503 nếu không; dành cho Kubernetes.
+
 ---
 
 ## 4. Xử lý lỗi
 
 | HTTP Status | Nguyên nhân | Xử lý đề xuất |
 |-------------|-------------|----------------|
+| `400 Bad Request` | Domain không được server cho phép | Sửa cấu hình domain của FE |
+| `413 Content Too Large` | Body lớn hơn 2 MB (thường do gửi quá nhiều lịch sử) | Chỉ gửi 10 tin nhắn gần nhất |
 | `422 Unprocessable Entity` | Request body không hợp lệ (thiếu `question`, vượt giới hạn ký tự…) | Validate phía FE trước khi gửi |
-| `502 Bad Gateway` | LLM hoặc Qdrant không phản hồi | Hiển thị thông báo lỗi, cho phép retry |
-| `500 Internal Server Error` | Lỗi server không mong muốn | Log lỗi, hiển thị thông báo generic |
+| `429 Too Many Requests` | Hỏi quá nhiều trong thời gian ngắn | Hiển thị `detail`; header `Retry-After` cho biết số giây cần chờ |
+| `502 Bad Gateway` | Gemini hoặc Qdrant lỗi hay quá thời gian | Hiển thị `detail`, cho phép thử lại |
+| `500 Internal Server Error` | Lỗi server không mong muốn | Hiển thị `detail` |
 
-**Response body khi lỗi (FastAPI mặc định):**
+**Response body khi lỗi:** với `400`, `413`, `429`, `500` và `502`, `detail` là câu tiếng Việt hiển thị được cho người dùng, kết thúc bằng mã yêu cầu. Mã này cũng có trong header `X-Request-ID` và trong nhật ký server, để lần ra nguyên nhân khi người dùng báo lỗi. Với `422`, `detail` là danh sách lỗi của FastAPI.
 ```json
 {
-  "detail": "mô tả lỗi"
+  "detail": "Mình đang gặp trục trặc nên chưa trả lời được. Bạn thử lại sau ít phút nhé. (Mã yêu cầu: 3f9a1c2b7d4e)"
 }
 ```
 
@@ -239,8 +251,9 @@ async function askThienThu(
   });
 
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail ?? `HTTP ${res.status}`);
+    const err = await res.json().catch(() => ({}));
+    // 400, 413, 429, 500 and 502 carry a message for the visitor; 422 carries a list.
+    throw new Error(typeof err.detail === "string" ? err.detail : `HTTP ${res.status}`);
   }
 
   return res.json() as Promise<ChatResponse>;
@@ -256,7 +269,8 @@ async function sendMessage(userInput: string) {
   // Thêm câu hỏi mới vào lịch sử trước khi gửi
   history.push({ role: "user", content: userInput });
 
-  const response = await askThienThu(userInput, history.slice(0, -1));
+  // The model reads the latest 10 messages, so there is no need to send more.
+  const response = await askThienThu(userInput, history.slice(0, -1).slice(-10));
 
   // Thêm câu trả lời vào lịch sử để dùng cho lượt sau
   history.push({ role: "assistant", content: response.answer });
