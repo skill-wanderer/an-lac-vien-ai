@@ -1,7 +1,11 @@
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# Longer history messages are trimmed, not rejected: the bot's own answers can exceed this,
+# and a 422 would break the conversation until the visitor resets it.
+MAX_HISTORY_MESSAGE_CHARS = 4000
 
 
 class Personality(str, Enum):
@@ -12,7 +16,14 @@ class Personality(str, Enum):
 
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"] = Field(..., description="Message role")
-    content: str = Field(..., min_length=1, max_length=4000, description="Message content")
+    content: str = Field(
+        ..., min_length=1, max_length=50_000, description="Message content; only the first 4,000 characters are used"
+    )
+
+    @field_validator("content")
+    @classmethod
+    def _trim(cls, value: str) -> str:
+        return value[:MAX_HISTORY_MESSAGE_CHARS]
 
 
 class ChatRequest(BaseModel):

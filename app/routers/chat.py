@@ -2,9 +2,10 @@
 Chat router — /api/chat and /api/domains endpoints.
 """
 
+import logging
+
 from fastapi import APIRouter, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langchain_core.prompts import ChatPromptTemplate
 
 from app.config import get_settings
 from app.dependencies import get_embeddings, get_llm, get_qdrant
@@ -14,8 +15,10 @@ from app.models.schemas import (
     DomainListResponse,
     Personality,
 )
+from app.safety import RULES, Level, assess
 from app.services.retriever import list_domains, retrieve_chunks
 
+logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api", tags=["chat"])
 
 SYSTEM_PROMPT = """\
@@ -46,6 +49,8 @@ Quy tắc:
 4. Trả lời bằng tiếng Việt, giọng văn từ tốn, khiêm cung, gần gũi.
 5. Sử dụng lịch sử hội thoại để nắm ngữ cảnh tiếp nối, nhưng mọi câu trả lời \
    vẫn phải bám sát ngữ cảnh được truy xuất.
+
+{safety}
 
 Ngữ cảnh:
 {context}
@@ -83,6 +88,13 @@ def _build_messages(system: str, history: list, question: str) -> list:
 async def chat(req: ChatRequest):
     settings = get_settings()
 
+    # Runs before retrieval: the corpus must never be quoted to someone who wants to die.
+    safety = assess(req.question, [m.content for m in req.history if m.role == "user"])
+    if safety.fixed_answer:
+        return ChatResponse(answer=safety.fixed_answer, sources=[])
+    if safety.level is Level.crisis_followup:
+        return await _answer(safety, _build_messages(safety.instructions, req.history[-6:], req.question), [])
+
     # Merge domain / domains into a single list
     all_domains: list[str] | None = None
     if req.domains:
@@ -103,21 +115,29 @@ async def chat(req: ChatRequest):
     )
 
     if not sources:
-        return ChatResponse(
-            answer="Thiện Thư chưa tìm thấy thông tin liên quan trong kho tư liệu cho câu hỏi của bạn. Bạn có thể thử diễn đạt lại hoặc hỏi về một khía cạnh cụ thể hơn.",
-            sources=[],
+        answer, _ = safety.finish(
+            safety.fallback
+            or "Thiện Thư chưa tìm thấy thông tin liên quan trong kho tư liệu cho câu hỏi của bạn. Bạn có thể thử diễn đạt lại hoặc hỏi về một khía cạnh cụ thể hơn."
         )
+        return ChatResponse(answer=answer, sources=[])
 
     # Build messages with conversation history and invoke LLM
-    system_text = SYSTEM_PROMPT.format(context=context)
+    rules = "\n\n".join(part for part in (RULES, safety.instructions) if part)
+    system_text = SYSTEM_PROMPT.format(context=context, safety=rules)
     if req.personality is not None:
         system_text += "\n\n" + PERSONALITY_PROMPTS[req.personality]
-    messages = _build_messages(system_text, req.history, req.question)
-    llm = get_llm()
+    return await _answer(safety, _build_messages(system_text, req.history, req.question), sources)
 
+
+async def _answer(safety, messages: list, sources: list) -> ChatResponse:
+    """Ask the model, then check its answer and add any help footer."""
     try:
-        result = await llm.ainvoke(messages)
+        result = await get_llm().ainvoke(messages)
     except Exception as exc:
+        if safety.fallback:
+            # Never answer someone in distress with an error message.
+            logger.exception("LLM call failed; sending the written fallback (level=%s)", safety.level.value)
+            return ChatResponse(answer=safety.finish(safety.fallback)[0], sources=[])
         raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc
 
     content = result.content
@@ -127,7 +147,10 @@ async def chat(req: ChatRequest):
             for block in content
         )
 
-    return ChatResponse(answer=content, sources=sources)
+    answer, replaced = safety.finish(content)
+    if replaced:
+        logger.warning("Model answer replaced by the written fallback (level=%s)", safety.level.value)
+    return ChatResponse(answer=answer, sources=[] if replaced else sources)
 
 
 @router.get("/domains", response_model=DomainListResponse)
