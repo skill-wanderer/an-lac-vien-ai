@@ -8,3 +8,6 @@ venv/
 .ruff_cache/
 dist/
 *.egg-info/
+
+# Local ops notes and production credentials: never commit
+/dev-op/

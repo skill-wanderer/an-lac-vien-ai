@@ -1,3 +1,5 @@
+# Direct dependencies. After editing, rebuild the lock file that the image and CI install:
+#   uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 pydantic>=2.0
