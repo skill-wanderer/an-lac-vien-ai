@@ -37,7 +37,7 @@ def _build(settings: Settings, *, gemini_model: str, thinking_level: str, max_to
     if provider == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        # No temperature: Gemini 3.6 ignores it and warns on every call.
+        # No temperature: Gemini 3.6 and 4 ignore it, and Gemini 4 refuses values out of range.
         return ChatGoogleGenerativeAI(
             model=gemini_model,
             google_api_key=settings.GEMINI_API_KEY,

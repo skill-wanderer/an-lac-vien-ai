@@ -169,7 +169,10 @@ def test_visitor_address():
 def test_every_model_call_is_limited():
     for llm in (build_llm(settings()), build_rewrite_llm(settings())):
         assert llm.max_output_tokens and llm.timeout and llm.max_retries <= 2
-    assert build_llm(settings()).model.endswith("gemini-3.6-flash")
+    answers = build_llm(settings())
+    assert answers.model.endswith("gemini-4-hydrogen")
+    # Gemini 4 refuses "minimal" and ignores temperature.
+    assert answers.thinking_level == "low" and answers.temperature is None
 
 
 def test_a_self_hosted_model_works_with_gemini_embeddings():
@@ -207,12 +210,12 @@ def google(monkeypatch):
 
 def test_a_retired_model_or_wrong_key_is_a_problem(google):
     assert asyncio.run(model_problem(settings())) is None
-    google["gemini-3.6-flash"] = ClientError(404, {"error": {"status": "NOT_FOUND", "message": "gone"}})
+    google["gemini-4-hydrogen"] = ClientError(404, {"error": {"status": "NOT_FOUND", "message": "gone"}})
     assert "404" in asyncio.run(model_problem(settings()))
 
 
 def test_an_outage_at_google_does_not_stop_the_app(google):
-    google["gemini-3.6-flash"] = ServerError(503, {"error": {"status": "UNAVAILABLE", "message": "later"}})
+    google["gemini-4-hydrogen"] = ServerError(503, {"error": {"status": "UNAVAILABLE", "message": "later"}})
     google["gemini-embedding-001"] = ConnectionError()
     assert asyncio.run(model_problem(settings())) is None
 
@@ -221,7 +224,7 @@ def test_an_outage_at_google_does_not_stop_the_app(google):
     ("where", "error", "status"),
     [
         (None, None, 200),
-        ("gemini-3.6-flash", ClientError(404, {"error": {"status": "NOT_FOUND"}}), 503),
+        ("gemini-4-hydrogen", ClientError(404, {"error": {"status": "NOT_FOUND"}}), 503),
         ("client", ValueError("Missing key inputs argument!"), 503),
     ],
     ids=["models-work", "model-retired", "check-crashed"],

@@ -78,8 +78,9 @@ Copy `.env.example` to `.env` and set `GEMINI_API_KEY`. The settings that matter
 | `GEMINI_API_KEY` | — | Gemini key. Use a paid-tier key: on the free tier Google may use the questions to improve its products. |
 | `LLM_PROVIDER` | `gemini` | Model that writes answers: `gemini` or `selfhost` |
 | `EMBEDDING_PROVIDER` | `gemini` | Model that embeds questions. It must be the one that embedded the collection; changing it means embedding every document again. |
-| `GEMINI_LLM_MODEL` | `gemini-3.6-flash` | Answers |
-| `GEMINI_REWRITE_MODEL` | `gemini-3.5-flash-lite` | Rewrites follow-up questions before searching |
+| `GEMINI_LLM_MODEL` | `gemini-4-hydrogen` | Answers |
+| `GEMINI_REWRITE_MODEL` | `gemini-3.5-flash-lite` | Rewrites follow-up questions before searching. It thinks at `minimal`, which Gemini 4 models refuse. |
+| `GEMINI_THINKING_LEVEL` | `low` | Thinking for answers. Gemini 4: `low`, `medium`, `high` or `xhigh`. Thinking counts toward `LLM_MAX_OUTPUT_TOKENS`. |
 | `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_HTTPS`, `QDRANT_API_KEY` | `localhost`, `6333`, `false`, — | Qdrant. A read-only key is enough. |
 | `QDRANT_COLLECTION` | `dharma_pages` | Collection filled by crawl-data-for-ai |
 | `RAG_TOP_K`, `RAG_SCORE_THRESHOLD` | `8`, `0.62` | Different passages the model reads, and the lowest similarity worth reading. Measure with `evals/run_retrieval.py`. |

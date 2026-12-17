@@ -16,11 +16,13 @@ class Settings(BaseSettings):
 
     # Google Gemini
     GEMINI_API_KEY: str = ""
-    GEMINI_LLM_MODEL: str = "gemini-3.6-flash"
-    # Small, fast model that turns a follow-up into a question that can be searched on its own
+    GEMINI_LLM_MODEL: str = "gemini-4-hydrogen"
+    # Small, fast model that turns a follow-up into a question that can be searched on its own.
+    # It thinks at "minimal", which Gemini 4 models refuse: keep a Gemini 3 Flash-Lite model here.
     GEMINI_REWRITE_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
-    # "minimal", "low", "medium" or "high" for Gemini 3 and later; empty for older models
+    # Gemini 4: "low", "medium", "high" or "xhigh" ("minimal" is refused). Gemini 3: "minimal" to
+    # "high". Empty for older models.
     GEMINI_THINKING_LEVEL: str = "low"
 
     # Self-hosted (OpenAI-compatible)
@@ -31,7 +33,8 @@ class Settings(BaseSettings):
     # Only for models that can shorten their vectors; 0 leaves it out of the request
     SELFHOST_EMBEDDING_DIMENSIONS: int = 0
 
-    # Limits on one answer. The output limit includes the model's thinking.
+    # Limits on one answer. The output limit includes the model's thinking: on the red-team set
+    # (2026-12-17), gemini-4-hydrogen at "low" used at most about 2,000.
     LLM_MAX_OUTPUT_TOKENS: int = 4096
     LLM_TIMEOUT_SECONDS: float = 60
 
