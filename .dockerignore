@@ -14,5 +14,6 @@ __pycache__/
 .ruff_cache/
 docs/
 tests/
+evals/
 *.md
 docker-compose.yml

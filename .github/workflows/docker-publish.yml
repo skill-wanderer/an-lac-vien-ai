@@ -2,8 +2,10 @@ name: Build and Push Docker Image
 
 on:
   push:
+    branches: [dev, main]
     tags:
       - "v*"
+  pull_request:
 
 env:
   REGISTRY: ghcr.io
@@ -20,13 +22,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements.lock
-      - run: pip install --require-hashes -r requirements.lock
+          cache-dependency-path: requirements.txt
+      - run: pip install --require-hashes -r requirements.txt
       - run: pip install pytest==9.2.0
       - run: python -m pytest -q
 
   build-and-push:
     needs: test
+    # Images are published only for version tags; branches and pull requests just run the tests.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
     permissions:

@@ -1,0 +1,9 @@
+# Python packages: requirements.txt pins every package, so GitHub's dependency graph sees them
+# and security alerts cover them. Update them by editing requirements.in and running the uv
+# command at its top.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -2,11 +2,13 @@ services:
   pathfinder:
     build: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     environment:
       - QDRANT_HOST=qdrant
+      # The browser page that calls the API, e.g. a local chanhdao-fe
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000}
     depends_on:
       qdrant:
         condition: service_healthy
@@ -14,9 +16,11 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.18.3
+    # Only this computer can reach Qdrant: it has no API key here, and Docker's published ports
+    # bypass the host firewall.
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:

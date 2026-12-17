@@ -11,3 +11,6 @@ dist/
 
 # Local ops notes and production credentials: never commit
 /dev-op/
+
+# Answers written by eval runs
+/evals/reports/
