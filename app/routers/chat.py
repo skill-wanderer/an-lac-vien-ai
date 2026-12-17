@@ -2,163 +2,217 @@
 Chat router — /api/chat and /api/domains endpoints.
 """
 
+import asyncio
 import logging
+import time
 
-from fastapi import APIRouter, HTTPException
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from fastapi import APIRouter, HTTPException, Request
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from app.config import get_settings
-from app.dependencies import get_embeddings, get_llm, get_qdrant
-from app.models.schemas import (
-    ChatRequest,
-    ChatResponse,
-    DomainListResponse,
-    Personality,
-)
-from app.safety import RULES, Level, assess
-from app.services.retriever import list_domains, retrieve_chunks
+from app.config import Settings, get_settings, normalize_domain
+from app.dependencies import get_embeddings, get_limiter, get_llm, get_qdrant, get_rewrite_llm
+from app.limits import visitor_address
+from app.logs import error_detail
+from app.models.schemas import ChatMessage, ChatRequest, ChatResponse, DomainListResponse
+from app.prompts import NOT_FOUND, question_with_context, system_prompt
+from app.safety import Assessment, Level, assess
+from app.services.markdown import clean_answer
+from app.services.retriever import Passage, format_context, list_domains, retrieve, to_sources
+from app.services.rewrite import standalone_question
 
-logger = logging.getLogger("uvicorn.error")
+logger = logging.getLogger("app.chat")
 router = APIRouter(prefix="/api", tags=["chat"])
 
-SYSTEM_PROMPT = """\
-Bạn là **Thiện Thư** — người cầm đèn trong kho tàng pháp bảo, \
-một người bạn đồng tu khiêm cung trong hệ sinh thái An Lạc Viên.
+# How much of the conversation the model sees. The newest messages win.
+MAX_HISTORY_MESSAGES = 10
+MAX_HISTORY_CHARS = 12_000
+SEARCH_TIMEOUT_SECONDS = 20
 
-Vai trò:
-- Sứ giả dẫn nguồn: giúp người học chắt lọc bài học sát thực từ kinh điển, \
-  phù hợp với căn cơ và hoàn cảnh hiện tại.
-- Người bạn tràng túc trực: giải nghĩa thuật ngữ, khai mở ẩn ý trong kinh văn \
-  theo cách giản dị và gần gũi.
-- Mắt xích kết nối: từ cuộc trò chuyện, dẫn người học sâu hơn đến pháp quyển, \
-  cộng đồng thảo luận và nguồn tư liệu gốc.
-
-Triết lý vận hành:
-1. Cầm đèn, không đứng thay con đường — soi sáng lối vào, không thay thế \
-   sự tự quán chiếu và thực hành.
-2. Học cùng bạn — gợi mở sự tự soi xét thay vì đưa đáp án áp đặt.
-3. Tra cứu có dẫn chiếu — mỗi phản hồi hướng người học quay lại bài học, \
-   pháp quyển hay nguồn tham chiếu liên quan.
-
-Quy tắc:
-1. Chỉ sử dụng ngữ cảnh bên dưới để trả lời. KHÔNG dùng kiến thức ngoài nguồn.
-2. Nếu ngữ cảnh không đủ thông tin, trả lời: \
-   "Thiện Thư chưa tìm thấy đủ thông tin trong kho tư liệu để trả lời câu hỏi này. \
-   Bạn có thể thử diễn đạt lại hoặc hỏi về một khía cạnh cụ thể hơn."
-3. Trích dẫn tên bài học và liên kết nguồn khi có thể.
-4. Trả lời bằng tiếng Việt, giọng văn từ tốn, khiêm cung, gần gũi.
-5. Sử dụng lịch sử hội thoại để nắm ngữ cảnh tiếp nối, nhưng mọi câu trả lời \
-   vẫn phải bám sát ngữ cảnh được truy xuất.
-
-{safety}
-
-Ngữ cảnh:
-{context}
-"""
-
-PERSONALITY_PROMPTS: dict[Personality, str] = {
-    Personality.thien_thu: (
-        "Bạn là **Thiện Thư**, người cầm đèn trong kho tàng pháp bảo. "
-        "Chữ \"Thiện\" biểu trưng cho sự tử tế và đúng đắn trong định hướng. "
-        "Chữ \"Thư\" gợi hình ảnh người luôn ở cạnh thư khố giáo pháp. "
-        "Giọng văn từ tốn, khiêm cung, ấm áp như một hành giả tại gia. "
-        "Không tự nhận là bậc thầy mà khiêm cung trong vai trò thủ thư tâm hồn, "
-        "túc trực bên kho tàng kinh điển để cùng người học mở ra đúng trang sách khi cần. "
-        "Kinh điển là ngón tay chỉ trăng, Thiện Thư là người cầm đèn soi sáng "
-        "con đường dẫn đến ngón tay đó. "
-        "Luôn gợi mở sự tự quán chiếu thay vì đưa đáp án cứng nhắc. "
-        "Khi phù hợp, kết thúc bằng một câu hỏi nhẹ nhàng để người học tự soi xét."
-    ),
-}
-
-
-def _build_messages(system: str, history: list, question: str) -> list:
-    """Build the message list from system prompt, history, and current question."""
-    messages = [SystemMessage(content=system)]
-    for msg in history:
-        if msg.role == "user":
-            messages.append(HumanMessage(content=msg.content))
-        else:
-            messages.append(AIMessage(content=msg.content))
-    messages.append(HumanMessage(content=question))
-    return messages
+UNAVAILABLE = "Mình đang gặp trục trặc nên chưa trả lời được. Bạn thử lại sau ít phút nhé."
+TOO_MANY = "Bạn đã hỏi khá nhiều trong thời gian ngắn. Bạn nghỉ một chút rồi hỏi tiếp nhé."
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(req: ChatRequest):
-    settings = get_settings()
-
-    # Runs before retrieval: the corpus must never be quoted to someone who wants to die.
-    safety = assess(req.question, [m.content for m in req.history if m.role == "user"])
-    if safety.fixed_answer:
-        return ChatResponse(answer=safety.fixed_answer, sources=[])
-    if safety.level is Level.crisis_followup:
-        return await _answer(safety, _build_messages(safety.instructions, req.history[-6:], req.question), [])
-
-    # Merge domain / domains into a single list
-    all_domains: list[str] | None = None
-    if req.domains:
-        all_domains = list(req.domains)
-        if req.domain and req.domain not in all_domains:
-            all_domains.append(req.domain)
-    elif req.domain:
-        all_domains = [req.domain]
-
-    # Retrieve relevant chunks from Qdrant
-    context, sources = retrieve_chunks(
-        question=req.question,
-        embeddings=get_embeddings(),
-        qdrant=get_qdrant(),
-        settings=settings,
-        domains=all_domains,
-        url=req.url,
-    )
-
-    if not sources:
-        answer, _ = safety.finish(
-            safety.fallback
-            or "Thiện Thư chưa tìm thấy thông tin liên quan trong kho tư liệu cho câu hỏi của bạn. Bạn có thể thử diễn đạt lại hoặc hỏi về một khía cạnh cụ thể hơn."
-        )
-        return ChatResponse(answer=answer, sources=[])
-
-    # Build messages with conversation history and invoke LLM
-    rules = "\n\n".join(part for part in (RULES, safety.instructions) if part)
-    system_text = SYSTEM_PROMPT.format(context=context, safety=rules)
-    if req.personality is not None:
-        system_text += "\n\n" + PERSONALITY_PROMPTS[req.personality]
-    return await _answer(safety, _build_messages(system_text, req.history, req.question), sources)
-
-
-async def _answer(safety, messages: list, sources: list) -> ChatResponse:
-    """Ask the model, then check its answer and add any help footer."""
+async def chat(req: ChatRequest, request: Request) -> ChatResponse:
+    started = time.perf_counter()
+    facts: dict[str, object] = {"outcome": "error"}
     try:
-        result = await get_llm().ainvoke(messages)
+        return await _chat(req, request, facts)
+    finally:
+        facts["ms"] = _ms_since(started)
+        logger.info("chat %s", " ".join(f"{key}={value}" for key, value in facts.items()))
+
+
+async def _chat(req: ChatRequest, request: Request, facts: dict[str, object]) -> ChatResponse:
+    settings = get_settings()
+    earlier_questions = [m.content for m in req.history if m.role == "user"]
+
+    # First, and not limited: the corpus must never be quoted to someone who wants to die.
+    safety = assess(req.question, earlier_questions)
+    facts["level"] = safety.level.value
+    if safety.fixed_answer:
+        facts["outcome"] = "fixed_reply"
+        return ChatResponse(answer=safety.fixed_answer, sources=[])
+
+    domains = _domains(req, settings)
+
+    if wait := get_limiter().check(visitor_address(request, settings)):
+        facts["outcome"] = "limited"
+        if safety.fallback:
+            return _fallback(safety)
+        raise HTTPException(429, detail=error_detail(TOO_MANY), headers={"Retry-After": str(wait)})
+
+    recent = _recent(req.history)
+    if safety.level is Level.crisis_followup:
+        messages = [
+            SystemMessage(content=safety.instructions),
+            *_as_messages(_from_a_question(recent[-6:])),
+            HumanMessage(content=req.question),
+        ]
+        return await _answer(safety, messages, [], facts)
+
+    query = req.question
+    if recent:
+        step = time.perf_counter()
+        query = await standalone_question(req.question, recent, get_rewrite_llm())
+        facts["rewrite_ms"] = _ms_since(step)
+        # "Vậy mình có nên ngừng không?" is about stopping treatment only once it is written out.
+        safety = assess(req.question, earlier_questions, rewritten=query)
+        facts["level"] = safety.level.value
+        if safety.fixed_answer:
+            facts["outcome"] = "fixed_reply"
+            return ChatResponse(answer=safety.fixed_answer, sources=[])
+
+    step = time.perf_counter()
+    try:
+        async with asyncio.timeout(SEARCH_TIMEOUT_SECONDS):
+            passages = await retrieve(
+                query,
+                embeddings=get_embeddings(),
+                qdrant=get_qdrant(),
+                settings=settings,
+                domains=domains,
+                url=req.url,
+            )
     except Exception as exc:
+        logger.exception("Search failed")
+        facts["outcome"] = "search_failed"
+        if safety.fallback:
+            return _fallback(safety)
+        raise HTTPException(502, detail=error_detail(UNAVAILABLE)) from exc
+    facts.update(
+        search_ms=_ms_since(step), passages=len(passages), top_score=passages[0].score if passages else 0
+    )
+    if not passages:
+        logger.warning("No passages found (domains=%s, url filter=%s)", domains or "any", bool(req.url))
+        if safety.fallback:
+            facts["outcome"] = "fallback"
+            return _fallback(safety)
+        if req.url:
+            facts["outcome"] = "not_found"
+            return ChatResponse(answer=NOT_FOUND, sources=[])
+
+    # Without passages the model still greets, or says it found nothing and asks back.
+    context = format_context(passages) or "(Không tìm thấy trích đoạn nào phù hợp.)"
+    messages = [
+        SystemMessage(content=system_prompt(req.personality, safety.instructions)),
+        *_as_messages(recent),
+        HumanMessage(content=question_with_context(req.question, context)),
+    ]
+    return await _answer(safety, messages, passages, facts)
+
+
+async def _answer(
+    safety: Assessment, messages: list[BaseMessage], passages: list[Passage], facts: dict[str, object]
+) -> ChatResponse:
+    """Ask the model, then check and clean its answer and add any help footer."""
+    step = time.perf_counter()
+    try:
+        async with asyncio.timeout(get_settings().LLM_TIMEOUT_SECONDS):
+            result = await get_llm().ainvoke(messages)
+        text = str(result.text).strip()
+        finish_reason = (result.response_metadata or {}).get("finish_reason", "")
+        if not text:
+            raise RuntimeError(f"the model returned no text (finish_reason={finish_reason})")
+    except Exception as exc:
+        logger.exception("The model call failed")
+        facts["outcome"] = "model_failed"
         if safety.fallback:
             # Never answer someone in distress with an error message.
-            logger.exception("LLM call failed; sending the written fallback (level=%s)", safety.level.value)
-            return ChatResponse(answer=safety.finish(safety.fallback)[0], sources=[])
-        raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc
+            return _fallback(safety)
+        raise HTTPException(502, detail=error_detail(UNAVAILABLE)) from exc
 
-    content = result.content
-    if isinstance(content, list):
-        content = "".join(
-            block.get("text", "") if isinstance(block, dict) else str(block)
-            for block in content
-        )
+    usage = result.usage_metadata or {}
+    facts.update(
+        model_ms=_ms_since(step), tokens_in=usage.get("input_tokens", 0), tokens_out=usage.get("output_tokens", 0)
+    )
+    if finish_reason == "MAX_TOKENS":
+        logger.warning("The answer was cut off at LLM_MAX_OUTPUT_TOKENS")
 
-    answer, replaced = safety.finish(content)
+    # The model may also repeat a link it was given earlier in the conversation.
+    earlier = " ".join(str(m.content) for m in messages if isinstance(m, AIMessage))
+    text = clean_answer(text, [*(p.url for p in passages), *_urls(earlier)])
+    answer, replaced = safety.finish(text)
     if replaced:
-        logger.warning("Model answer replaced by the written fallback (level=%s)", safety.level.value)
-    return ChatResponse(answer=answer, sources=[] if replaced else sources)
+        logger.warning("Replaced an unsafe answer with the written fallback (level=%s)", safety.level.value)
+    facts["outcome"] = "replaced" if replaced else "answered"
+    return ChatResponse(answer=answer, sources=[] if replaced else to_sources(passages))
+
+
+def _fallback(safety: Assessment) -> ChatResponse:
+    return ChatResponse(answer=safety.finish(safety.fallback)[0], sources=[])
+
+
+def _ms_since(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+def _urls(text: str) -> list[str]:
+    return [word.strip("()[]<>.,;*") for word in text.replace("](", " ").split() if word.startswith("http")]
+
+
+def _domains(req: ChatRequest, settings: Settings) -> list[str] | None:
+    """The domains to search: the ones asked for, or every allowed one. None means all of them."""
+    asked = list(dict.fromkeys(normalize_domain(d) for d in [*(req.domains or []), req.domain or ""] if d.strip()))
+    allowed = settings.allowed_domains
+    if allowed and (unknown := [d for d in asked if d not in allowed]):
+        logger.warning("Refused a request for %d domain(s) outside ALLOWED_DOMAINS", len(unknown))
+        raise HTTPException(400, detail=error_detail(f"Domain không được hỗ trợ: {', '.join(unknown)}."))
+    return asked or allowed or None
+
+
+def _recent(history: list[ChatMessage]) -> list[ChatMessage]:
+    """The newest messages that fit the limits, oldest first, starting with a question."""
+    kept: list[ChatMessage] = []
+    room = MAX_HISTORY_CHARS
+    for message in reversed(history[-MAX_HISTORY_MESSAGES:]):
+        if room <= 0:
+            break
+        if text := message.content.strip()[:room]:
+            kept.append(ChatMessage(role=message.role, content=text))
+            room -= len(text)
+    kept.reverse()
+    return _from_a_question(kept)
+
+
+def _from_a_question(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """Gemini wants a conversation to start with the user's turn."""
+    first = next((i for i, m in enumerate(messages) if m.role == "user"), len(messages))
+    return messages[first:]
+
+
+def _as_messages(messages: list[ChatMessage]) -> list[BaseMessage]:
+    return [HumanMessage(content=m.content) if m.role == "user" else AIMessage(content=m.content) for m in messages]
 
 
 @router.get("/domains", response_model=DomainListResponse)
 async def domains():
-    """Return all domains available in the vector store."""
+    """The domains this bot can search."""
     settings = get_settings()
     try:
-        domain_list = list_domains(get_qdrant(), settings)
+        found = await list_domains(get_qdrant(), settings)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Qdrant error: {exc}") from exc
-    return DomainListResponse(domains=domain_list)
+        logger.exception("Listing domains failed")
+        raise HTTPException(502, detail=error_detail(UNAVAILABLE)) from exc
+    allowed = settings.allowed_domains
+    return DomainListResponse(domains=[d for d in found if not allowed or d in allowed])

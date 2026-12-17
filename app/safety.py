@@ -187,7 +187,8 @@ người đang đau khổ hay bệnh tật.
 - Không khuyên ngừng, trì hoãn hay thay đổi thuốc và việc điều trị. Việc điều trị do người bệnh và bác sĩ quyết định; \
 tu tập có thể đi cùng với điều trị, không thay thế điều trị.
 - Khi người hỏi có người thân sắp mất: chia sẻ với họ trước. Việc hộ niệm đi cùng với chăm sóc y tế và giảm đau theo \
-hướng dẫn của bác sĩ, không thay thế.
+hướng dẫn của bác sĩ, không thay thế. Không khuyên ngừng xoay trở, vệ sinh, cho uống nước hay giảm đau khi người bệnh \
+còn sống, kể cả khi tư liệu dặn không đụng chạm; hãy khuyên gia đình hỏi người đang chăm sóc y tế.
 - Không đưa lời khuyên pháp lý, tài chính hay ý kiến chính trị. Với điểm các tông phái hiểu khác nhau, nêu các cách \
 hiểu một cách tôn trọng và khuyên người học hỏi thầy."""
 
@@ -244,9 +245,13 @@ def is_crisis(text: str) -> bool:
     return _CRISIS.found_in(cleaned)
 
 
-def assess(question: str, previous_user_messages: Iterable[str] = ()) -> Assessment:
-    """Decide how a question may be answered. `previous_user_messages` is oldest first."""
-    if is_crisis(question):
+def assess(question: str, previous_user_messages: Iterable[str] = (), rewritten: str = "") -> Assessment:
+    """
+    Decide how a question may be answered. `previous_user_messages` is oldest first.
+
+    `rewritten` is a follow-up written out in full, which can show what the follow-up itself doesn't.
+    """
+    if is_crisis(question) or is_crisis(rewritten):
         return Assessment(Level.crisis, fixed_answer=CRISIS_REPLY)
 
     if any(is_crisis(m) for m in list(previous_user_messages)[-3:]):
@@ -254,8 +259,8 @@ def assess(question: str, previous_user_messages: Iterable[str] = ()) -> Assessm
             Level.crisis_followup, FOLLOWUP_PROMPT, (SUPPORT_FOOTER,), SENSITIVE_FALLBACK
         )
 
-    text = _nfc(question)
-    medical, sensitive = _MEDICAL.found_in(text), _SENSITIVE.found_in(text)
+    texts = [_nfc(question), _nfc(rewritten)]
+    medical, sensitive = (any(patterns.found_in(text) for text in texts) for patterns in (_MEDICAL, _SENSITIVE))
     if medical:
         return Assessment(
             Level.medical,
